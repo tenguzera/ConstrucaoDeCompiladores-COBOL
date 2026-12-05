@@ -8,8 +8,8 @@ ARQUIVO_SAIDA="resultados_lexer.txt"
 
 echo "Iniciando a execução em lote do analisador léxico..."
 
-# Itera sobre os arquivos .cob especificamente dentro da pasta "Programas Cobol"
-for arquivo in "Programas Cobol"/*.cob; do
+# Itera sobre os arquivos .cbl especificamente dentro da pasta "Programas Cobol"
+for arquivo in "Programas Cobol"/*.cbl; do
     if [ -e "$arquivo" ]; then
         echo "Analisando: $arquivo"
         
