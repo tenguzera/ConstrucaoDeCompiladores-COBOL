@@ -1,21 +1,38 @@
 # ConstrucaoDeCompiladores-COBOL
 
-Projeto para criação de um analisar léxico (e eventualmente um analisador sintático) de COBOL para a disciplina de Construção de Compiladores.
+Projeto para criação de um compilador para a linguagem COBOL, desenvolvido como parte da disciplina de Construção de Compiladores. O projeto foi desenvolvido em C, utilizando as ferramentas Flex e Bison para a análise léxica e sintática, respectivamente.
 
+O compilador gera código em C, que pode ser compilado com o GCC para gerar um executável.
+
+## Instalação
+
+É necessário ter o Flex, o Bison e um compilador C instalado para utilizar o programa.
+
+
+```
+Ubuntu/Debian:
+sudo apt update && sudo apt install flex bison gcc
+
+Fedora / RHEL:
+sudo dnf install flex bison gcc
+
+Arch Linux:
+sudo pacman -S flex bison gcc
+```
+
+Clone o Repositorio:
+```
+git clone https://github.com/tenguzera/ConstrucaoDeCompiladores-COBOL.git
+cd ConstrucaoDeCompiladores-COBOL/
+```
 ## Forma de Uso
 
-É necessário ter o Flex instalado e um compilador C.
-
 ```
-flex lexer.l
+make
 
-gcc lex.yy.c -o lexer_cobol
+./cobol2c programas/%NOME_DO_PROGRAMA%.cbl %PROGRAMA_COMPILADO%.c
 
-./lexer_cobol SEU_PROGRAMA_COBOL.col
+gcc %PROGRAMA_COMPILADO%.c -o %PROGRAMA_COMPILADO%
+
+./%PROGRAMA_COMPILADO%
 ```
-
-## Testes e Relatório
-
-Também é fornecido um script bash `rodar_testes.sh` para rodar o lexer nos programas COBOL dentro da pasta `Programas COBOL`. Uma série de programas COBOL de exemplo fornecidos pelo professor estão disponíveis lá.
-
-Um relatório do projeto pode ser visto em `RELATORIO.md`.
