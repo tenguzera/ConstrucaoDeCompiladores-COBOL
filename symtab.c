@@ -8,7 +8,7 @@ void symtab_init(void) {
     label_table = NULL;
 }
 
-Symbol* symtab_insert_var(const char *name, int level, DataType type, int size, int decimals, const char *value) {
+Symbol* symtab_insert_var(const char *name, int level, DataType type, int size, int decimals, const char *value, const char *parent_file, int is_group) {
     Symbol *existing = symtab_lookup_var(name);
     if (existing) {
         fprintf(stderr, "Erro Semântico: Variável '%s' já declarada na linha ou escopo anterior.\n", name);
@@ -22,6 +22,9 @@ Symbol* symtab_insert_var(const char *name, int level, DataType type, int size, 
     sym->size = size;
     sym->decimal_places = decimals;
     sym->value = value ? strdup(value) : NULL;
+    sym->assign_name = NULL;
+    sym->parent_file = parent_file ? strdup(parent_file) : NULL;
+    sym->is_group = is_group;
     sym->next = symbol_table;
     symbol_table = sym;
 
@@ -40,6 +43,8 @@ Symbol* symtab_insert_file(const char *name, const char *assign_name) {
     sym->decimal_places = 0;
     sym->value = NULL;
     sym->assign_name = assign_name ? strdup(assign_name) : NULL;
+    sym->parent_file = NULL;
+    sym->is_group = 0;
     sym->next = symbol_table;
     symbol_table = sym;
 
@@ -66,6 +71,68 @@ Symbol* symtab_lookup_file(const char *name) {
         curr = curr->next;
     }
     return NULL;
+}
+
+/* Como symbol_table é inserida no início (LIFO), coletamos e invertemos para manter a ordem do COBOL */
+int symtab_get_file_fields(const char *file_name, Symbol **out_fields, int max_fields) {
+    Symbol *temp[256];
+    int count = 0;
+    Symbol *curr = symbol_table;
+
+    while (curr && count < 256) {
+        if (curr->type != TYPE_FILE && !curr->is_group && curr->parent_file &&
+            strcmp(curr->parent_file, file_name) == 0) {
+            temp[count++] = curr;
+        }
+        curr = curr->next;
+    }
+
+    int out_count = 0;
+    for (int i = count - 1; i >= 0 && out_count < max_fields; i--) {
+        out_fields[out_count++] = temp[i];
+    }
+    return out_count;
+}
+
+int symtab_get_record_fields(const char *record_name, Symbol **out_fields, int max_fields) {
+    /* Primeiro reconstrói a lista na ordem de declaração */
+    Symbol *all[512];
+    int total = 0;
+    Symbol *curr = symbol_table;
+    while (curr && total < 512) {
+        if (curr->type != TYPE_FILE) {
+            all[total++] = curr;
+        }
+        curr = curr->next;
+    }
+
+    /* Encontra o registro na ordem direta */
+    int rec_idx = -1;
+    for (int i = total - 1; i >= 0; i--) {
+        if (strcmp(all[i]->name, record_name) == 0) {
+            rec_idx = i;
+            break;
+        }
+    }
+    if (rec_idx < 0) return 0;
+
+    int rec_level = all[rec_idx]->level;
+    int out_count = 0;
+
+    /* Se o próprio item não for grupo, retorna ele mesmo */
+    if (!all[rec_idx]->is_group) {
+        if (max_fields > 0) out_fields[out_count++] = all[rec_idx];
+        return out_count;
+    }
+
+    /* Percorre os itens subsequentes com nível maior que rec_level */
+    for (int i = rec_idx - 1; i >= 0 && out_count < max_fields; i--) {
+        if (all[i]->level <= rec_level) break;
+        if (!all[i]->is_group) {
+            out_fields[out_count++] = all[i];
+        }
+    }
+    return out_count;
 }
 
 Label* symtab_insert_label(const char *name) {
@@ -115,6 +182,8 @@ void symtab_free(void) {
         curr_s = curr_s->next;
         free(tmp->name);
         if (tmp->value) free(tmp->value);
+        if (tmp->assign_name) free(tmp->assign_name);
+        if (tmp->parent_file) free(tmp->parent_file);
         free(tmp);
     }
     symbol_table = NULL;
