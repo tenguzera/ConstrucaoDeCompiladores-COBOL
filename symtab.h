@@ -20,6 +20,8 @@ typedef struct Symbol {
     int decimal_places;
     char *value;
     char *assign_name;
+    char *parent_file;   /* Nome do arquivo FD ao qual pertence (se estiver na FILE SECTION) */
+    int is_group;        /* 1 se for item de grupo (sem PIC), 0 se for item elementar */
     struct Symbol *next;
 } Symbol;
 
@@ -30,10 +32,14 @@ typedef struct Label {
 
 /* Protótipos da Tabela de Símbolos */
 void symtab_init(void);
-Symbol* symtab_insert_var(const char *name, int level, DataType type, int size, int decimals, const char *value);
+Symbol* symtab_insert_var(const char *name, int level, DataType type, int size, int decimals, const char *value, const char *parent_file, int is_group);
 Symbol* symtab_insert_file(const char *name, const char *assign_name);
 Symbol* symtab_lookup_var(const char *name);
 Symbol* symtab_lookup_file(const char *name);
+
+/* Retorna os campos elementares de um arquivo (ou de um registro) na ordem de declaração */
+int symtab_get_file_fields(const char *file_name, Symbol **out_fields, int max_fields);
+int symtab_get_record_fields(const char *record_name, Symbol **out_fields, int max_fields);
 
 Label* symtab_insert_label(const char *name);
 Label* symtab_lookup_label(const char *name);
