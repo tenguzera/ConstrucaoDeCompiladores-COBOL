@@ -1,169 +1,177 @@
 %{
 #include <stdio.h>
 #include <stdlib.h>
-#include "tokens.h"
+#include <string.h>
+#include "y.tab.h"
 
-int linha_atual = 1;
+int line_num = 1;
 
-const char* obter_nome_token(int token) {
-    switch(token) {
-        case TOK_IDENTIFICATION: return "TOK_IDENTIFICATION";
-        case TOK_ENVIRONMENT: return "TOK_ENVIRONMENT";
-        case TOK_DATA: return "TOK_DATA";
-        case TOK_PROCEDURE: return "TOK_PROCEDURE";
-        case TOK_DIVISION: return "TOK_DIVISION";
-        case TOK_SECTION: return "TOK_SECTION";
-        case TOK_DISPLAY: return "TOK_DISPLAY";
-        case TOK_ACCEPT: return "TOK_ACCEPT";
-        case TOK_PERFORM: return "TOK_PERFORM";
-        case TOK_STOP: return "TOK_STOP";
-        case TOK_RUN: return "TOK_RUN";
-        case TOK_IF: return "TOK_IF";
-        case TOK_ELSE: return "TOK_ELSE";
-        case TOK_MOVE: return "TOK_MOVE";
-        case TOK_PROGRAM_ID: return "TOK_PROGRAM_ID";
-        case TOK_CONFIGURATION: return "TOK_CONFIGURATION";
-        case TOK_SOURCE_COMPUTER: return "TOK_SOURCE_COMPUTER";
-        case TOK_OBJECT_COMPUTER: return "TOK_OBJECT_COMPUTER";
-        case TOK_INPUT_OUTPUT: return "TOK_INPUT_OUTPUT";
-        case TOK_FILE_CONTROL: return "TOK_FILE_CONTROL";
-        case TOK_SELECT: return "TOK_SELECT";
-        case TOK_ASSIGN: return "TOK_ASSIGN";
-        case TOK_TO: return "TOK_TO";
-        case TOK_PIC: return "TOK_PIC";
-        case TOK_VALUE: return "TOK_VALUE";
-        case TOK_NIVEL_01: return "TOK_NIVEL_01";
-        case TOK_NIVEL_02_49: return "TOK_NIVEL_02_49";
-        case TOK_NIVEL_77: return "TOK_NIVEL_77";
-        case TOK_NIVEL_88: return "TOK_NIVEL_88";
-        case TOK_COPY: return "TOK_COPY";
-        case TOK_ID: return "TOK_ID";
-        case TOK_LIT_NUM: return "TOK_LIT_NUM";
-        case TOK_LIT_ALPHA: return "TOK_LIT_ALPHA";
-        case TOK_PONTO: return "TOK_PONTO";
-        case TOK_VIRGULA: return "TOK_VIRGULA";
-        case TOK_PONTO_VIRGULA: return "TOK_PONTO_VIRGULA";
-        case TOK_ABRE_PAR: return "TOK_ABRE_PAR";
-        case TOK_FECHA_PAR: return "TOK_FECHA_PAR";
-        
-        /* Novos retornos em String para Operadores */
-        case TOK_IGUAL: return "TOK_IGUAL";
-        case TOK_MAIOR: return "TOK_MAIOR";
-        case TOK_MENOR: return "TOK_MENOR";
-        case TOK_MAIOR_IGUAL: return "TOK_MAIOR_IGUAL";
-        case TOK_MENOR_IGUAL: return "TOK_MENOR_IGUAL";
-        case TOK_MAIS: return "TOK_MAIS";
-        case TOK_MENOS: return "TOK_MENOS";
-        case TOK_ASTERISCO: return "TOK_ASTERISCO";
-        case TOK_BARRA: return "TOK_BARRA";
-        case TOK_EXP: return "TOK_EXP";
-        
-        default: return "TOKEN_DESCONHECIDO";
+static void count_newlines(const char *text) {
+    for (int i = 0; text[i]; i++) {
+        if (text[i] == '\n') {
+            line_num++;
+        }
     }
 }
 %}
 
-%option case-insensitive
 %option noyywrap
+%option case-insensitive
+%option nounput
+%option noinput
 
-/* Identificadores */
-IDENTIFICADOR   [a-zA-Z0-9]([a-zA-Z0-9\-_]{0,28}[a-zA-Z0-9])?
-LIT_NUMERICO    [\+\-]?[0-9]+(\.[0-9]+)?
-LIT_ALFA        \"[^\"]*\"|\'[^\']*\'
-ESPACO          [ \t\r]+
-
-%%
-
-\n              { linha_atual++; }
-{ESPACO}        { /* Ignora espaços em branco na Área B */ }
-
-    /* Regras de Colunas e Formato Fixo */
-^.{6}\*.*$      { /* Coluna 7 com '*': Linha de comentário */ }
-^.{6}\/.*$      { /* Coluna 7 com '/': Linha de comentário */ }
-^.{6}           { /* Colunas 1-6: Indicador de Sequência */ }
-
-    /* Palavras-Chave Reservadas */
-"IDENTIFICATION" { return TOK_IDENTIFICATION; }
-"ENVIRONMENT"    { return TOK_ENVIRONMENT; }
-"DATA"           { return TOK_DATA; }
-"PROCEDURE"      { return TOK_PROCEDURE; }
-"DIVISION"       { return TOK_DIVISION; }
-"SECTION"        { return TOK_SECTION; }
-"DISPLAY"        { return TOK_DISPLAY; }
-"ACCEPT"         { return TOK_ACCEPT; }
-"PERFORM"        { return TOK_PERFORM; }
-"STOP"           { return TOK_STOP; }
-"RUN"            { return TOK_RUN; }
-"IF"             { return TOK_IF; }
-"ELSE"           { return TOK_ELSE; }
-"MOVE"           { return TOK_MOVE; }
-
-    /* Palavras de Divisões e Declarações */
-"PROGRAM-ID"        { return TOK_PROGRAM_ID; }
-"CONFIGURATION"     { return TOK_CONFIGURATION; }
-"SOURCE-COMPUTER"   { return TOK_SOURCE_COMPUTER; }
-"OBJECT-COMPUTER"   { return TOK_OBJECT_COMPUTER; }
-"INPUT-OUTPUT"      { return TOK_INPUT_OUTPUT; }
-"FILE-CONTROL"      { return TOK_FILE_CONTROL; }
-"SELECT"            { return TOK_SELECT; }
-"ASSIGN"            { return TOK_ASSIGN; }
-"TO"                { return TOK_TO; }
-"PICTURE"|"PIC"     { return TOK_PIC; }
-"VALUE"             { return TOK_VALUE; }
-"COPY"              { return TOK_COPY; }
-
-    /* Níveis de Estrutura */
-"01"                { return TOK_NIVEL_01; }
-"77"                { return TOK_NIVEL_77; }
-"88"                { return TOK_NIVEL_88; }
-0[2-9]|[1-4][0-9]   { return TOK_NIVEL_02_49; }
-
-    /* Identificadores e Literais */
-{LIT_NUMERICO}      { return TOK_LIT_NUM; }
-{LIT_ALFA}          { return TOK_LIT_ALPHA; }
-{IDENTIFICADOR}     { return TOK_ID; }
-
-    /* Operadores Matemáticos e Lógicos */
-"**"                { return TOK_EXP; }
-">="                { return TOK_MAIOR_IGUAL; }
-"<="                { return TOK_MENOR_IGUAL; }
-"="                 { return TOK_IGUAL; }
-">"                 { return TOK_MAIOR; }
-"<"                 { return TOK_MENOR; }
-"+"                 { return TOK_MAIS; }
-"-"                 { return TOK_MENOS; }
-"*"                 { return TOK_ASTERISCO; }
-"/"                 { return TOK_BARRA; }
-
-    /* Símbolos Especiais e Pontuação */
-\.                  { return TOK_PONTO; } 
-\,                  { return TOK_VIRGULA; }
-\;                  { return TOK_PONTO_VIRGULA; }
-\(                  { return TOK_ABRE_PAR; }
-\)                  { return TOK_FECHA_PAR; }
-
-    /* Tratamento de Erros */
-.                   { printf("Erro lexico na linha %d: Token inesperado '%s'\n", linha_atual, yytext); }
+DIGIT           [0-9]
+LETTER          [A-Za-z]
+ID              [A-Za-z0-9]+([_-][A-Za-z0-9]+)*
+NUMERIC         [+-]?{DIGIT}+(\.{DIGIT}+)?
+CONT_LINE       \r?\n[ ]{6}-[ ]*
+ALPHANUMERIC    \'([^\'\r\n]|{CONT_LINE}\')*\'|\"([^\"\r\n]|{CONT_LINE}\")*\"
+PIC_PATTERN     PIC(TURE)?([ \t]+IS)?
 
 %%
 
-int main(int argc, char **argv) {
-    if (argc > 1) {
-        yyin = fopen(argv[1], "r");
-        if (!yyin) {
-            perror("Erro ao abrir o arquivo COBOL");
-            return 1;
-        }
-    }
+^[ \t]*\*.*                  { /* Ignora comentários inteiros na coluna 7 */ }
+"*>".*                       { /* Ignora comentários inline */ }
 
-    int token;
-    printf("%-22s | %s\n", "TIPO DO TOKEN", "LEXEMA");
-    printf("-----------------------+------------------------\n");
-    
-    while ((token = yylex())) {
-        printf("%-22s | '%s'\n", obter_nome_token(token), yytext);
-    }
+{CONT_LINE}                  { count_newlines(yytext); /* Ignora continuação de linha fora de string */ }
 
-    if (yyin) fclose(yyin);
-    return 0;
-}
+"IDENTIFICATION"[ \t]+"DIVISION"    { return T_IDENTIFICATION_DIV; }
+"ENVIRONMENT"[ \t]+"DIVISION"       { return T_ENVIRONMENT_DIV; }
+"DATA"[ \t]+"DIVISION"              { return T_DATA_DIV; }
+"PROCEDURE"[ \t]+"DIVISION"         { return T_PROCEDURE_DIV; }
+
+"PROGRAM-ID"                 { return T_PROGRAM_ID; }
+"AUTHOR"                     { return T_AUTHOR; }
+"INSTALLATION"               { return T_INSTALLATION; }
+"DATE-WRITTEN"               { return T_DATE_WRITTEN; }
+"DATE-COMPILED"              { return T_DATE_COMPILED; }
+"SECURITY"                   { return T_SECURITY; }
+"REMARKS"                    { return T_REMARKS; }
+
+"CONFIGURATION"[ \t]+"SECTION"      { return T_CONFIG_SECTION; }
+"INPUT-OUTPUT"[ \t]+"SECTION"       { return T_INPUT_OUTPUT_SECTION; }
+"FILE-CONTROL"                      { return T_FILE_CONTROL; }
+"OBJECT-COMPUTER"                   { return T_OBJECT_COMPUTER; }
+"SOURCE-COMPUTER"                   { return T_SOURCE_COMPUTER; }
+"SPECIAL-NAMES"                     { return T_SPECIAL_NAMES; }
+"DECIMAL-POINT"                     { return T_DECIMAL_POINT; }
+
+"FILE"[ \t]+"SECTION"               { return T_FILE_SECTION; }
+"WORKING-STORAGE"[ \t]+"SECTION"    { return T_WORKING_STORAGE_SECTION; }
+"LINKAGE"[ \t]+"SECTION"            { return T_LINKAGE_SECTION; }
+"SCREEN"[ \t]+"SECTION"             { return T_SCREEN_SECTION; }
+
+"SELECT"                     { return T_SELECT; }
+"ASSIGN"                     { return T_ASSIGN; }
+"ORGANIZATION"               { return T_ORGANIZATION; }
+"LINE"                       { return T_LINE; }
+"SEQUENTIAL"                 { return T_SEQUENTIAL; }
+"FD"                         { return T_FD; }
+
+"VALUE"                      { return T_VALUE; }
+"SPACES"                     { return T_SPACES; }
+"ZEROS"|"ZERO"|"ZEROES"      { return T_ZEROS; }
+
+"DISPLAY"                    { return T_DISPLAY; }
+"ACCEPT"                     { return T_ACCEPT; }
+"MOVE"                       { return T_MOVE; }
+"TO"                         { return T_TO; }
+"OPEN"                       { return T_OPEN; }
+"CLOSE"                      { return T_CLOSE; }
+"INPUT"                      { return T_INPUT; }
+"OUTPUT"                     { return T_OUTPUT; }
+"READ"                       { return T_READ; }
+"WRITE"                      { return T_WRITE; }
+"INTO"                       { return T_INTO; }
+"AT END"                     { return T_AT_END; }
+"NOT AT END"                 { return T_NOT_AT_END; }
+"END-READ"                   { return T_END_READ; }
+
+"PERFORM"                    { return T_PERFORM; }
+"END-PERFORM"                { return T_END_PERFORM; }
+"UNTIL"                      { return T_UNTIL; }
+"VARYING"                    { return T_VARYING; }
+"FROM"                       { return T_FROM; }
+"BY"                         { return T_BY; }
+"STOP"                       { return T_STOP; }
+"RUN"                        { return T_RUN; }
+"EXIT"                       { return T_EXIT; }
+"USING"                      { return T_USING; }
+
+"IF"                         { return T_IF; }
+"ELSE"                       { return T_ELSE; }
+"END-IF"                     { return T_END_IF; }
+"EQUAL"|"EQUALS"             { return T_EQUAL; }
+
+"EVALUATE"                   { return T_EVALUATE; }
+"WHEN"                       { return T_WHEN; }
+"OTHER"                      { return T_OTHER; }
+"END-EVALUATE"               { return T_END_EVALUATE; }
+"CONTINUE"                   { return T_CONTINUE; }
+
+"INSPECT"                    { return T_INSPECT; }
+"TALLYING"                   { return T_TALLYING; }
+"FOR"                        { return T_FOR; }
+"ALL"                        { return T_ALL; }
+"LEADING"                    { return T_LEADING; }
+
+"WITH"                       { return T_WITH; }
+"NO"                         { return T_NO; }
+"ADVANCING"                  { return T_ADVANCING; }
+
+"OCCURS"                     { return T_OCCURS; }
+"TIMES"                      { return T_TIMES; }
+
+"ADD"                        { return T_ADD; }
+"SUBTRACT"                   { return T_SUBTRACT; }
+"MULTIPLY"                   { return T_MULTIPLY; }
+"DIVIDE"                     { return T_DIVIDE; }
+"COMPUTE"                    { return T_COMPUTE; }
+
+"SECTION"                    { return T_SECTION; }
+"END PROGRAM"                { return T_END_PROGRAM; }
+"IS"                         { return T_IS; }
+"COMMA"                      { return T_COMMA_KW; }
+"AND"                        { return T_AND; }
+"OR"                         { return T_OR; }
+"NOT"                        { return T_NOT; }
+
+"01"|"02"|"03"|"04"|"05"|"06"|"07"|"08"|"09" |
+"10"|"11"|"12"|"15"|"77"|"88"               { yylval.sval = strdup(yytext); return T_LEVEL_NUMBER; }
+
+{PIC_PATTERN}                { return T_PIC; }
+
+[X9A]([0-9]+|\({DIGIT}+\))+(V[90-9]+|\(V{DIGIT}+\))? {
+                                yylval.sval = strdup(yytext); 
+                                return T_PICTURE_MASK; 
+                            }
+Z+(\.Z+)*(,Z+)?              { yylval.sval = strdup(yytext); return T_PICTURE_MASK; }
+
+{NUMERIC}                    { yylval.sval = strdup(yytext); return T_NUMERIC_LITERAL; }
+{ALPHANUMERIC}               { 
+                                count_newlines(yytext);
+                                yylval.sval = strdup(yytext); 
+                                return T_STRING_LITERAL; 
+                            }
+{ID}                         { yylval.sval = strdup(yytext); return T_IDENTIFIER; }
+
+"."                          { return T_DOT; }
+">="                         { return T_GE_OP; }
+"<="                         { return T_LE_OP; }
+"<>"                         { return T_NE_OP; }
+"="                          { return T_EQUAL_OP; }
+">"                          { return T_GREATER_OP; }
+"<"                          { return T_LESS_OP; }
+"+"                          { return T_PLUS; }
+"-"                          { return T_MINUS; }
+"*"                          { return T_ASTERISK; }
+"/"                          { return T_SLASH; }
+"("                          { return T_LPAREN; }
+")"                          { return T_RPAREN; }
+
+[ \t\r]+                     { /* Ignora espaços em branco */ }
+\n                           { line_num++; }
+
+.                            { yylval.sval = strdup(yytext); return T_IDENTIFIER; }
+
+%%
