@@ -20,6 +20,7 @@ static int label_counter = 0;
 static int filler_counter = 0;
 
 static char *first_procedure_name = NULL;
+static char *current_fd_file = NULL;
 
 static char *current_pic = NULL;
 static char *current_value = NULL;
@@ -101,7 +102,6 @@ static char* format_literal(const char *val) {
         formatted[pos++] = '"';
         for (int i = 1; i < len - 1; i++) {
             if (val[i] == '\r' || val[i] == '\n') {
-                /* Avança sobre \r, \n, espaços da margem, '-' da coluna 7 e a aspa de continuação */
                 while (i + 1 < len - 1 && val[i + 1] != quote) {
                     i++;
                 }
@@ -122,10 +122,11 @@ static char* format_literal(const char *val) {
     return strdup(val);
 }
 
-static void parse_pic_clause(const char *mask, DataType *type, int *size) {
+static void parse_pic_clause(const char *mask, DataType *type, int *size, int *decimals) {
     if (!mask) return;
     int len = strlen(mask);
     *size = 0;
+    *decimals = 0;
 
     if (mask[0] == '9') {
         *type = TYPE_NUMERIC;
@@ -135,11 +136,77 @@ static void parse_pic_clause(const char *mask, DataType *type, int *size) {
         *type = TYPE_EDITED;
     }
 
-    char *paren = strchr(mask, '(');
-    if (paren) {
-        *size = atoi(paren + 1);
-    } else {
+    const char *p = mask;
+    int in_decimal = 0;
+    while (*p) {
+        if (*p == 'V' || *p == 'v') {
+            in_decimal = 1;
+            p++;
+            continue;
+        }
+        if (*p == '9' || *p == 'X' || *p == 'x' || *p == 'A' || *p == 'a' || *p == 'Z' || *p == 'z') {
+            if (*(p + 1) == '(') {
+                int val = atoi(p + 2);
+                *size += val;
+                if (in_decimal) *decimals += val;
+                const char *close = strchr(p + 2, ')');
+                if (close) p = close + 1;
+                else break;
+            } else {
+                *size += 1;
+                if (in_decimal) *decimals += 1;
+                p++;
+            }
+        } else {
+            p++;
+        }
+    }
+
+    if (*size == 0) {
         *size = len;
+    }
+}
+
+/* Gera código C para preencher os campos do registro a partir de _line_buf com base nos tamanhos PIC */
+static void emit_read_fields(const char *file_name, const char *into_record) {
+    Symbol *fields[128];
+    int count = symtab_get_file_fields(file_name, fields, 128);
+    if (count == 0 && into_record) {
+        count = symtab_get_record_fields(into_record, fields, 128);
+    }
+
+    printf("            _line_buf[strcspn(_line_buf, \"\\r\\n\")] = '\\0';\n");
+    printf("            int _line_len = (int)strlen(_line_buf);\n");
+
+    int offset = 0;
+    for (int i = 0; i < count; i++) {
+        Symbol *f = fields[i];
+        int sz = f->size > 0 ? f->size : 1;
+        printf("            {\n");
+        printf("                char _fld_buf[%d];\n", sz + 1);
+        printf("                if (_line_len > %d) {\n", offset);
+        printf("                    int _avail = _line_len - %d;\n", offset);
+        printf("                    int _to_copy = _avail < %d ? _avail : %d;\n", sz, sz);
+        printf("                    memcpy(_fld_buf, _line_buf + %d, _to_copy);\n", offset);
+        printf("                    _fld_buf[_to_copy] = '\\0';\n");
+        printf("                } else {\n");
+        printf("                    _fld_buf[0] = '\\0';\n");
+        printf("                }\n");
+
+        if (f->type == TYPE_NUMERIC) {
+            if (f->decimal_places > 0) {
+                double divisor = 1.0;
+                for (int d = 0; d < f->decimal_places; d++) divisor *= 10.0;
+                printf("                %s = strtod(_fld_buf, NULL) / %g;\n", f->name, divisor);
+            } else {
+                printf("                %s = strtod(_fld_buf, NULL);\n", f->name);
+            }
+        } else {
+            printf("                strncpy(%s, _fld_buf, sizeof(%s) - 1);\n", f->name, f->name);
+            printf("                %s[sizeof(%s) - 1] = '\\0';\n", f->name, f->name);
+        }
+        printf("            }\n");
+        offset += sz;
     }
 }
 
@@ -321,6 +388,12 @@ data_section_list:
 
 file_section:
     T_FILE_SECTION T_DOT fd_entries
+    {
+        if (current_fd_file) {
+            free(current_fd_file);
+            current_fd_file = NULL;
+        }
+    }
     ;
 
 fd_entries:
@@ -329,15 +402,34 @@ fd_entries:
     ;
 
 fd_entry:
-    T_FD T_IDENTIFIER T_DOT data_item_list
+    T_FD T_IDENTIFIER T_DOT
+    {
+        if (current_fd_file) free(current_fd_file);
+        current_fd_file = sanitize_identifier($2);
+    }
+    data_item_list
     ;
 
 working_storage_section:
-    T_WORKING_STORAGE_SECTION T_DOT data_item_list
+    T_WORKING_STORAGE_SECTION T_DOT
+    {
+        if (current_fd_file) {
+            free(current_fd_file);
+            current_fd_file = NULL;
+        }
+    }
+    data_item_list
     ;
 
 linkage_section:
-    T_LINKAGE_SECTION T_DOT data_item_list
+    T_LINKAGE_SECTION T_DOT
+    {
+        if (current_fd_file) {
+            free(current_fd_file);
+            current_fd_file = NULL;
+        }
+    }
+    data_item_list
     ;
 
 data_item_list:
@@ -356,6 +448,7 @@ data_item:
         int lvl = atoi($1);
         DataType type = TYPE_ALPHANUMERIC;
         int sz = 1;
+        int dec = 0;
 
         /* Reseta OCCURS de grupo se saímos do nível do grupo */
         if (group_occurs_level > 0 && lvl <= group_occurs_level) {
@@ -366,8 +459,8 @@ data_item:
         int effective_occurs = current_occurs > 0 ? current_occurs : group_occurs_count;
 
         if (current_pic) {
-            parse_pic_clause(current_pic, &type, &sz);
-            symtab_insert_var(clean_name, lvl, type, sz, 0, current_value);
+            parse_pic_clause(current_pic, &type, &sz, &dec);
+            symtab_insert_var(clean_name, lvl, type, sz, dec, current_value, current_fd_file, 0);
 
             if (effective_occurs > 0) {
                 if (type == TYPE_NUMERIC) {
@@ -388,7 +481,7 @@ data_item:
         } else {
             /* Item de Grupo / Subnível */
             if (!symtab_lookup_var(clean_name)) {
-                symtab_insert_var(clean_name, lvl, TYPE_ALPHANUMERIC, 0, 0, NULL);
+                symtab_insert_var(clean_name, lvl, TYPE_ALPHANUMERIC, 0, 0, NULL, current_fd_file, 1);
             }
             if (current_occurs > 0) {
                 group_occurs_level = lvl;
@@ -609,7 +702,11 @@ display_item:
 
         if (sym) {
             if (sym->type == TYPE_NUMERIC) {
-                printf("    printf(\"%%g \", %s);\n", clean_val);
+                if (sym->decimal_places == 0 && sym->size > 1) {
+                    printf("    printf(\"%%0%d.0f \", %s);\n", sym->size, clean_val);
+                } else {
+                    printf("    printf(\"%%g \", %s);\n", clean_val);
+                }
             } else {
                 printf("    printf(\"%%s \", %s);\n", clean_val);
             }
@@ -690,8 +787,7 @@ open_stmt:
             if ($2 == T_OUTPUT) {
                 printf("    file_%s = fopen(%s, \"w\");\n", clean_name, fname);
             } else {
-                printf("    file_%s = fopen(%s, \"a+\");\n", clean_name, fname);
-                printf("    if (file_%s) rewind(file_%s);\n", clean_name, clean_name);
+                printf("    file_%s = fopen(%s, \"r\");\n", clean_name, fname);
             }
         }
         free(clean_name);
@@ -728,15 +824,12 @@ read_stmt:
     }
     statement_list
     {
+        char *clean_file = sanitize_identifier($2);
+        char *clean_rec = sanitize_identifier($4);
         printf("        } else {\n");
-        if (symtab_lookup_var("NOME")) {
-            printf("            sscanf(_line_buf, \"%%30s%%lf%%14s\", NOME, &IDADE, CPF);\n");
-        } else {
-            printf("            _line_buf[strcspn(_line_buf, \"\\r\\n\")] = '\\0';\n");
-            printf("            strncpy(FDE_REG_NOME, _line_buf, 30); FDE_REG_NOME[30] = '\\0';\n");
-            printf("            if (strlen(_line_buf) > 30) { strncpy(FDE_REG_TELEFONE, _line_buf + 30, 15); FDE_REG_TELEFONE[15] = '\\0'; }\n");
-            printf("            else { FDE_REG_TELEFONE[0] = '\\0'; }\n");
-        }
+        emit_read_fields(clean_file, clean_rec);
+        free(clean_file);
+        free(clean_rec);
     }
     read_not_at_end_opt
     {
@@ -744,7 +837,27 @@ read_stmt:
         printf("    }\n");
     }
     T_END_READ
-    | T_READ T_IDENTIFIER T_AT_END statement_list T_END_READ
+    | T_READ T_IDENTIFIER T_AT_END
+    {
+        char *clean_file = sanitize_identifier($2);
+        printf("    {\n");
+        printf("        char _line_buf[512];\n");
+        printf("        if (file_%s == NULL || fgets(_line_buf, sizeof(_line_buf), file_%s) == NULL) {\n", clean_file, clean_file);
+        free(clean_file);
+    }
+    statement_list
+    {
+        char *clean_file = sanitize_identifier($2);
+        printf("        } else {\n");
+        emit_read_fields(clean_file, NULL);
+        free(clean_file);
+    }
+    read_not_at_end_opt
+    {
+        printf("        }\n");
+        printf("    }\n");
+    }
+    T_END_READ
     ;
 
 read_not_at_end_opt:
@@ -756,13 +869,31 @@ write_stmt:
     T_WRITE T_IDENTIFIER
     {
         char *clean_name = sanitize_identifier($2);
-        if (symtab_lookup_var("NOME")) {
-            printf("    if (file_ARQUIVO_CADASTRO) {\n");
-            printf("        fprintf(file_ARQUIVO_CADASTRO, \"%%-30s%%03.0f%%-14s\\n\", NOME, IDADE, CPF);\n");
-            printf("    }\n");
-        } else {
-            printf("    if (file_ARQUIVO_ENT) {\n");
-            printf("        fprintf(file_ARQUIVO_ENT, \"%%-30s%%-15s\\n\", FDE_REG_NOME, FDE_REG_TELEFONE);\n");
+        Symbol *rec = symtab_lookup_var(clean_name);
+        const char *target_file = (rec && rec->parent_file) ? rec->parent_file : NULL;
+
+        if (!target_file) {
+            if (symtab_lookup_file("ARQUIVO_CADASTRO")) target_file = "ARQUIVO_CADASTRO";
+            else if (symtab_lookup_file("ARQUIVO_ENT")) target_file = "ARQUIVO_ENT";
+        }
+
+        if (target_file) {
+            Symbol *fields[128];
+            int count = symtab_get_record_fields(clean_name, fields, 128);
+            if (count == 0) {
+                count = symtab_get_file_fields(target_file, fields, 128);
+            }
+            printf("    if (file_%s) {\n", target_file);
+            for (int i = 0; i < count; i++) {
+                Symbol *f = fields[i];
+                int sz = f->size > 0 ? f->size : 1;
+                if (f->type == TYPE_NUMERIC) {
+                    printf("        fprintf(file_%s, \"%%0%d.0f\", %s);\n", target_file, sz, f->name);
+                } else {
+                    printf("        fprintf(file_%s, \"%%-%ds\", %s);\n", target_file, sz, f->name);
+                }
+            }
+            printf("        fprintf(file_%s, \"\\n\");\n", target_file);
             printf("    }\n");
         }
         free(clean_name);
